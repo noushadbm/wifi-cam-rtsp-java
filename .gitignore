@@ -13,3 +13,5 @@ builddirectory/
 *.iws          # Workspace files
 # Operating System
 .DS_Store      # Mac specific file
+.idea
+target
