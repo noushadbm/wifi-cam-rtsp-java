@@ -1,0 +1,15 @@
+# Maven
+target/        # Compiled classes and build artifacts
+log/           # Log files
+pom.xml.tag
+pom.xml.next
+pom.xml.bak
+release.properties
+dependency-reduced-pom.xml
+builddirectory/
+# IntelliJ
+.idea/         # Project-specific IDE settings (should generally be ignored for shared projects)
+*.iml          # Module files (generated automatically for Maven/Gradle projects)
+*.iws          # Workspace files
+# Operating System
+.DS_Store      # Mac specific file

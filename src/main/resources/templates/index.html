@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>WiFi Cam RTSP</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Syne:wght@400;600;800&display=swap" rel="stylesheet"/>
+  <style>
+    :root {
+      --bg:      #080c10; --surface: #0d1117; --border: #1e2d3d;
+      --accent:  #00d4ff; --accent2: #ff6b35; --dim: #3a4a5c;
+      --muted:   #8899aa; --text: #ccdde8;   --on-accent: #080c10;
+      --radius:  6px;
+      --mono: 'Share Tech Mono', monospace;
+      --sans: 'Syne', sans-serif;
+    }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: var(--bg); color: var(--text); font-family: var(--sans);
+           min-height: 100vh; display: flex; flex-direction: column; }
+    body::before {
+      content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 9999;
+      background: repeating-linear-gradient(0deg, transparent, transparent 2px,
+        rgba(0,212,255,.015) 2px, rgba(0,212,255,.015) 4px);
+    }
+
+    /* Header */
+    header { display: flex; align-items: center; justify-content: space-between;
+             padding: 1rem 2rem; border-bottom: 1px solid var(--border);
+             background: var(--surface); position: relative; overflow: hidden; }
+    header::after { content: ''; position: absolute; bottom: 0; left: 0; right: 0;
+                    height: 1px; background: linear-gradient(90deg, transparent, var(--accent), transparent);
+                    animation: scanline 4s linear infinite; }
+    @keyframes scanline { 0% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
+    .logo { display: flex; align-items: center; gap: .75rem; }
+    .logo-icon { width:36px; height:36px; border:2px solid var(--accent); border-radius:50%;
+                 display:flex; align-items:center; justify-content:center;
+                 animation: pulse 2s ease-in-out infinite; }
+    @keyframes pulse { 0%,100% { box-shadow: 0 0 8px var(--accent); }
+                       50%      { box-shadow: 0 0 20px var(--accent), 0 0 40px rgba(0,212,255,.2); } }
+    .logo-icon svg { width:18px; height:18px; fill: var(--accent); }
+    .logo-text { font-size:1.1rem; font-weight:800; letter-spacing:.12em;
+                 text-transform:uppercase; color:var(--accent); }
+    .logo-sub { font-family:var(--mono); font-size:.65rem; color:var(--muted); letter-spacing:.15em; }
+
+    /* Layout */
+    .app { flex:1; display:grid; grid-template-columns:300px 1fr; overflow:hidden; }
+
+    /* Sidebar */
+    .sidebar { background:var(--surface); border-right:1px solid var(--border);
+               display:flex; flex-direction:column; overflow:hidden; }
+    .sidebar-section { padding:1.25rem 1.5rem; border-bottom:1px solid var(--border); }
+    .section-label { font-family:var(--mono); font-size:.65rem; letter-spacing:.2em;
+                     color:var(--muted); text-transform:uppercase; margin-bottom:.75rem; }
+
+    /* Buttons */
+    .btn { display:inline-flex; align-items:center; justify-content:center; gap:.5rem;
+           padding:.55rem 1rem; border-radius:var(--radius); border:1px solid transparent;
+           font-family:var(--mono); font-size:.8rem; letter-spacing:.05em; cursor:pointer;
+           transition:all .2s; width:100%; }
+    .btn-primary { background:var(--accent); color:var(--on-accent); border-color:var(--accent); font-weight:700; }
+    .btn-primary:hover { filter:brightness(1.15); transform:translateY(-1px); }
+    .btn-danger  { background:transparent; color:var(--accent2); border-color:var(--accent2); }
+    .btn-danger:hover { background:rgba(255,107,53,.1); }
+    .btn:disabled { opacity:.4; cursor:not-allowed; pointer-events:none; }
+
+    /* Fields */
+    .field { margin-bottom:.75rem; }
+    .field label { display:block; font-family:var(--mono); font-size:.65rem;
+                   letter-spacing:.15em; color:var(--muted); margin-bottom:.35rem; text-transform:uppercase; }
+    .field input { width:100%; padding:.5rem .75rem; background:var(--bg); border:1px solid var(--border);
+                   border-radius:var(--radius); color:var(--text); font-family:var(--mono);
+                   font-size:.8rem; transition:border-color .2s; outline:none; }
+    .field input:focus { border-color:var(--accent); box-shadow:0 0 0 2px rgba(0,212,255,.1); }
+
+    /* Device list */
+    .device-list { flex:1; overflow-y:auto; }
+    .device-card { padding:1rem 1.5rem; border-bottom:1px solid var(--border);
+                   cursor:pointer; transition:background .15s; position:relative; }
+    .device-card:hover { background:rgba(0,212,255,.04); }
+    .device-card.selected { background:rgba(0,212,255,.08); }
+    .device-card.selected::before { content:''; position:absolute; left:0; top:0; bottom:0;
+                                     width:3px; background:var(--accent); }
+    .device-uid { font-family:var(--mono); font-size:.75rem; color:var(--accent); margin-bottom:.2rem; }
+    .device-addr { font-family:var(--mono); font-size:.65rem; color:var(--muted); }
+    .device-empty { padding:2rem 1.5rem; text-align:center; font-family:var(--mono);
+                    font-size:.75rem; color:var(--dim); }
+
+    /* Main panel */
+    .main { display:flex; flex-direction:column; overflow:hidden; background:var(--bg); }
+
+    /* RTSP panel */
+    .rtsp-panel { flex:1; display:flex; align-items:center; justify-content:center;
+                  padding:2rem; position:relative; overflow:hidden;
+                  background: radial-gradient(ellipse at 50% 0%, rgba(0,212,255,.05) 0%, transparent 60%),
+                              var(--bg); }
+    .rtsp-panel::before, .rtsp-panel::after { content:''; position:absolute;
+      width:40px; height:40px; border-color:var(--accent); border-style:solid; opacity:.6; z-index:2; }
+    .rtsp-panel::before { top:24px; left:24px; border-width:2px 0 0 2px; }
+    .rtsp-panel::after  { bottom:24px; right:24px; border-width:0 2px 2px 0; }
+
+    .rtsp-content { max-width:600px; width:100%; }
+
+    /* Placeholder */
+    .placeholder { display:flex; flex-direction:column; align-items:center; gap:1rem; text-align:center; }
+    .placeholder-icon { width:80px; height:80px; border:2px solid var(--border); border-radius:50%;
+                        display:flex; align-items:center; justify-content:center; opacity:.4; }
+    .placeholder-icon svg { width:36px; height:36px; stroke:var(--muted); fill:none; stroke-width:1.5; }
+    .placeholder h2 { font-size:1rem; font-weight:600; color:var(--muted); }
+    .placeholder p  { font-family:var(--mono); font-size:.75rem; color:var(--dim); max-width:300px; line-height:1.6; }
+
+    /* RTSP URL card */
+    .url-card { display:none; background:var(--surface); border:1px solid var(--border);
+                border-radius:var(--radius); padding:1.5rem; }
+    .url-card.visible { display:block; }
+    .url-card-label { font-family:var(--mono); font-size:.65rem; letter-spacing:.2em;
+                      color:var(--muted); text-transform:uppercase; margin-bottom:.75rem; }
+    .url-row { display:flex; gap:.5rem; align-items:center; margin-bottom:1rem; }
+    .url-box { flex:1; padding:.6rem .75rem; background:var(--bg); border:1px solid var(--border);
+               border-radius:var(--radius); font-family:var(--mono); font-size:.8rem;
+               color:var(--accent); overflow-x:auto; white-space:nowrap; }
+    .copy-btn { padding:.55rem .9rem; background:transparent; border:1px solid var(--border);
+                border-radius:var(--radius); font-family:var(--mono); font-size:.75rem;
+                color:var(--muted); cursor:pointer; white-space:nowrap; transition:all .2s; }
+    .copy-btn:hover { border-color:var(--accent); color:var(--accent); }
+
+    .vlc-steps { margin-top:1rem; }
+    .vlc-steps-label { font-family:var(--mono); font-size:.65rem; letter-spacing:.15em;
+                       color:var(--muted); text-transform:uppercase; margin-bottom:.6rem; }
+    .step { display:flex; gap:.75rem; align-items:flex-start; margin-bottom:.5rem; }
+    .step-num { width:20px; height:20px; border-radius:50%; background:rgba(0,212,255,.15);
+                border:1px solid var(--accent); font-family:var(--mono); font-size:.65rem;
+                color:var(--accent); display:flex; align-items:center; justify-content:center;
+                flex-shrink:0; margin-top:.1rem; }
+    .step-text { font-family:var(--mono); font-size:.75rem; color:var(--muted); line-height:1.5; }
+    .step-text code { color:var(--text); background:rgba(0,212,255,.08);
+                      padding:.1rem .3rem; border-radius:3px; }
+
+    /* Stats */
+    .stats-bar { display:flex; align-items:center; gap:2rem; padding:.6rem 1.5rem;
+                 border-top:1px solid var(--border); background:var(--surface);
+                 font-family:var(--mono); font-size:.7rem; color:var(--muted); flex-wrap:wrap; }
+    .stat { display:flex; align-items:center; gap:.5rem; }
+    .stat-label { color:var(--dim); }
+    .stat-val { color:var(--text); }
+    .stat-val.active { color:var(--accent); }
+    .dot { width:7px; height:7px; border-radius:50%; background:var(--dim); display:inline-block; margin-right:.4rem; transition:background .3s; }
+    .dot.live { background:#00ff88; box-shadow:0 0 6px #00ff88; animation:blink 1s step-end infinite; }
+    @keyframes blink { 50% { opacity:0; } }
+
+    /* Spinner */
+    .spinner { width:14px; height:14px; border:2px solid rgba(0,212,255,.2);
+               border-top-color:var(--accent); border-radius:50%;
+               animation:spin .7s linear infinite; display:none; }
+    .spinner.active { display:inline-block; }
+    @keyframes spin { to { transform:rotate(360deg); } }
+
+    ::-webkit-scrollbar { width:4px; }
+    ::-webkit-scrollbar-thumb { background:var(--border); border-radius:2px; }
+    @media (max-width:700px) { .app { grid-template-columns:1fr; }
+      .sidebar { border-right:none; border-bottom:1px solid var(--border); max-height:280px; } }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="logo-icon">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/>
+        <path d="M12 2a10 10 0 0 1 10 10 10 10 0 0 1-10 10A10 10 0 0 1 2 12 10 10 0 0 1 12 2m0 2a8 8 0 0 0-8 8 8 8 0 0 0 8 8 8 8 0 0 0 8-8 8 8 0 0 0-8-8z"/>
+      </svg>
+    </div>
+    <div>
+      <div class="logo-text">WiFi&nbsp;Cam&nbsp;RTSP</div>
+      <div class="logo-sub">PPPP/CS2 · RTSP/RTP · VLC</div>
+    </div>
+  </div>
+  <div style="font-family:var(--mono);font-size:.75rem;color:var(--muted);display:flex;align-items:center;gap:1rem">
+    <span><span class="dot" id="connDot"></span><span id="connLabel">IDLE</span></span>
+  </div>
+</header>
+
+<div class="app">
+  <aside class="sidebar">
+    <div class="sidebar-section">
+      <div class="section-label">LAN Discovery</div>
+      <button class="btn btn-primary" id="discoverBtn" onclick="discoverDevices()">
+        <span class="spinner" id="discoverSpinner"></span>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+        </svg>
+        Scan Network
+      </button>
+    </div>
+
+    <div class="device-list" id="deviceList">
+      <div class="device-empty">No cameras found.<br/>Press Scan Network.</div>
+    </div>
+
+    <div class="sidebar-section">
+      <div class="section-label">Credentials</div>
+      <div class="field"><label>Username</label><input type="text" id="username" value="admin"/></div>
+      <div class="field"><label>Password</label><input type="password" id="password" value="WuZfSZHC"/></div>
+      <div style="display:flex;gap:.5rem;margin-top:.5rem">
+        <button class="btn btn-primary" id="connectBtn" onclick="startStream()" disabled>
+          <span class="spinner" id="connectSpinner"></span>
+          Connect
+        </button>
+        <button class="btn btn-danger" id="stopBtn" onclick="stopStream()" style="display:none">Stop</button>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="rtsp-panel">
+      <div class="rtsp-content">
+
+        <!-- Placeholder -->
+        <div class="placeholder" id="placeholder">
+          <div class="placeholder-icon">
+            <svg viewBox="0 0 24 24"><rect x="2" y="7" width="15" height="14" rx="2"/>
+              <polyline points="17 12 22 8 22 18 17 14"/>
+            </svg>
+          </div>
+          <h2>No Camera Connected</h2>
+          <p>Scan your network, select a camera, then click Connect to get the RTSP stream URL.</p>
+        </div>
+
+        <!-- RTSP URL card -->
+        <div class="url-card" id="urlCard">
+          <div class="url-card-label">RTSP Stream URL</div>
+          <div class="url-row">
+            <div class="url-box" id="rtspUrl">—</div>
+            <button class="copy-btn" onclick="copyUrl()">Copy</button>
+          </div>
+
+          <div class="vlc-steps">
+            <div class="vlc-steps-label">Open in VLC</div>
+            <div class="step"><div class="step-num">1</div>
+              <div class="step-text">Open VLC → <code>Media</code> → <code>Open Network Stream…</code></div>
+            </div>
+            <div class="step"><div class="step-num">2</div>
+              <div class="step-text">Paste the URL above and click <code>Play</code></div>
+            </div>
+            <div class="step"><div class="step-num">3</div>
+              <div class="step-text">Or from terminal: <code>vlc &lt;url&gt;</code></div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <div class="stats-bar">
+      <div class="stat"><span class="stat-label">FRAMES</span><span class="stat-val" id="statFrames">—</span></div>
+      <div class="stat"><span class="stat-label">VIDEO&nbsp;RX</span><span class="stat-val" id="statBytes">—</span></div>
+      <div class="stat"><span class="stat-label">AUDIO</span><span class="stat-val" id="statAudio">—</span></div>
+      <div class="stat"><span class="stat-label">STATUS</span><span class="stat-val active" id="statStatus">—</span></div>
+      <div class="stat" style="margin-left:auto">
+        <span class="stat-label">DEVICE</span><span class="stat-val" id="statDevice">—</span>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+  let selectedDevice = null, activeSessionId = null, statsInterval = null;
+
+  async function discoverDevices() {
+    const btn = document.getElementById('discoverBtn');
+    const sp  = document.getElementById('discoverSpinner');
+    btn.disabled = true; sp.classList.add('active');
+    try {
+      const res  = await fetch('/api/devices');
+      const data = await res.json();
+      renderDevices(data.devices || []);
+      showToast(data.count > 0 ? `Found ${data.count} camera(s)` : 'No cameras found');
+    } catch (e) { showToast('Network error: ' + e.message, 'error'); }
+    finally { btn.disabled = false; sp.classList.remove('active'); }
+  }
+
+  function renderDevices(devices) {
+    const list = document.getElementById('deviceList');
+    if (!devices.length) {
+      list.innerHTML = '<div class="device-empty">No cameras found.</div>';
+      return;
+    }
+    list.innerHTML = devices.map(d => `
+      <div class="device-card" onclick='selectDevice(${JSON.stringify(d)})' data-uid="${d.uid}">
+        <div class="device-uid">${d.uid}</div>
+        <div class="device-addr">${d.address}:${d.port}</div>
+      </div>`).join('');
+  }
+
+  function selectDevice(device) {
+    selectedDevice = device;
+    document.querySelectorAll('.device-card').forEach(c =>
+      c.classList.toggle('selected', c.dataset.uid === device.uid));
+    document.getElementById('connectBtn').disabled = false;
+    showToast('Selected: ' + device.uid);
+  }
+
+  async function startStream() {
+    if (!selectedDevice) return;
+    if (activeSessionId) await stopStream();
+    const btn = document.getElementById('connectBtn');
+    const sp  = document.getElementById('connectSpinner');
+    btn.disabled = true; sp.classList.add('active');
+    try {
+      const res  = await fetch('/api/sessions', { method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ deviceUid: selectedDevice.uid,
+          username: document.getElementById('username').value,
+          password: document.getElementById('password').value }) });
+      const data = await res.json();
+      if (!res.ok) { showToast(data.error || 'Failed', 'error'); return; }
+      activeSessionId = data.sessionId;
+      onConnected(data);
+    } catch (e) { showToast('Error: ' + e.message, 'error'); }
+    finally { btn.disabled = false; sp.classList.remove('active'); }
+  }
+
+  function onConnected(data) {
+    document.getElementById('placeholder').style.display = 'none';
+    document.getElementById('urlCard').classList.add('visible');
+    document.getElementById('rtspUrl').textContent = data.rtspUrl;
+    document.getElementById('connDot').classList.add('live');
+    document.getElementById('connLabel').textContent = 'STREAMING';
+    document.getElementById('stopBtn').style.display = 'inline-flex';
+    document.getElementById('statDevice').textContent = data.deviceAddr;
+    showToast('Connected — open URL in VLC', 'success');
+    statsInterval = setInterval(() => pollStats(data.sessionId), 1500);
+  }
+
+  async function stopStream() {
+    if (!activeSessionId) return;
+    clearInterval(statsInterval);
+    try { await fetch(`/api/sessions/${activeSessionId}`, { method:'DELETE' }); } catch(_) {}
+    document.getElementById('urlCard').classList.remove('visible');
+    document.getElementById('placeholder').style.display = 'flex';
+    document.getElementById('connDot').classList.remove('live');
+    document.getElementById('connLabel').textContent = 'IDLE';
+    document.getElementById('stopBtn').style.display = 'none';
+    document.getElementById('statStatus').textContent = 'STOPPED';
+    activeSessionId = null;
+    showToast('Stream stopped');
+  }
+
+  async function pollStats(id) {
+    try {
+      const res  = await fetch(`/api/sessions/${id}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      document.getElementById('statFrames').textContent = data.frameCount.toLocaleString();
+      document.getElementById('statBytes').textContent  = fmt(data.videoBytes);
+      document.getElementById('statAudio').textContent  = data.audioChunks.toLocaleString();
+      document.getElementById('statStatus').textContent = data.status;
+      if (data.status === 'ERROR') { showToast('Error: ' + data.error, 'error'); stopStream(); }
+    } catch(_) {}
+  }
+
+  function copyUrl() {
+    const url = document.getElementById('rtspUrl').textContent;
+    navigator.clipboard.writeText(url).then(() => showToast('Copied to clipboard', 'success'));
+  }
+
+  function fmt(b) {
+    if (b < 1024) return b + ' B';
+    if (b < 1048576) return (b/1024).toFixed(1) + ' KB';
+    return (b/1048576).toFixed(1) + ' MB';
+  }
+
+  let toastT = null;
+  function showToast(msg, type='') {
+    let t = document.getElementById('toast');
+    if (!t) { t = document.createElement('div'); t.id='toast';
+      t.style.cssText='position:fixed;bottom:1.5rem;right:1.5rem;background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:.75rem 1.25rem;font-family:var(--mono);font-size:.8rem;color:var(--text);z-index:1000;transition:all .3s cubic-bezier(.34,1.56,.64,1);transform:translateY(100px);opacity:0;max-width:340px;';
+      document.body.appendChild(t); }
+    t.textContent = msg;
+    t.style.borderColor = type==='error' ? 'var(--accent2)' : type==='success' ? '#00ff88' : 'var(--border)';
+    t.style.color = type==='error' ? 'var(--accent2)' : type==='success' ? '#00ff88' : 'var(--text)';
+    t.style.transform = 'translateY(0)'; t.style.opacity = '1';
+    clearTimeout(toastT);
+    toastT = setTimeout(() => { t.style.transform='translateY(100px)'; t.style.opacity='0'; }, 3000);
+  }
+</script>
+</body>
+</html>
